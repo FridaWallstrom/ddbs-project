@@ -1,3 +1,5 @@
 .env
 /data
-*.sql
+article.sql
+user.sql
+user_read.sql
