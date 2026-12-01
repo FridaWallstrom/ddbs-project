@@ -1,18 +1,3 @@
-# -- MS1
-# -- SELECT * FROM User
-# -- WHERE region = 'Beijing';
-
-# -- SELECT * FROM Article 
-# -- WHERE category = 'science'
-
-
-# -- MS2 
-# -- SELECT * FROM User
-# -- WHERE region = 'HongKong';
-
-# -- SELECT * FROM Article 
-# -- WHERE category = 'science' OR category = 'technology'
-
 def get_user_frag(user):
     region = user["region"]
 
