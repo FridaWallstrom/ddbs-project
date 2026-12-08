@@ -6,6 +6,9 @@ import mariadb
 from flask import Flask, jsonify
 from database import get_connection
 
+import be_read
+import popular_rank
+
 app = Flask(__name__)
 
 # Redis connection
@@ -72,6 +75,29 @@ def health():
         http_status = 503
 
     return jsonify(status), http_status
+
+
+@app.post("/admin/derived")
+def admin_derived():
+    try:
+        be_read.populate_be_read()
+        popular_rank.populate_popular_rank()
+        return jsonify({"status": "ok"})
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
+
+
+@app.get("/popular/<granularity>")
+def popular(granularity):
+    if granularity not in popular_rank.GRANULARITIES:
+        return jsonify({
+            "error": "granularity must be daily, weekly or monthly"
+        }), 400
+
+    try:
+        return jsonify(popular_rank.get_top_articles(granularity))
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
 
 if __name__ == "__main__":
