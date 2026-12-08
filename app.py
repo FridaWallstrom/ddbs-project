@@ -1,10 +1,11 @@
-
 import os
 import redis
 import mariadb
 
-from flask import Flask, jsonify
+from flask import Flask, jsonify, request
 from database import get_connection
+from queries import query_users, query_articles, query_user_reads
+from monitoring import get_monitoring
 
 app = Flask(__name__)
 
@@ -12,13 +13,19 @@ app = Flask(__name__)
 cache = redis.Redis(
     host=os.getenv("REDIS_HOST", "redis"),
     port=int(os.getenv("REDIS_PORT", "6379")),
-    decode_responses=True
+    decode_responses=True,
 )
 
 
-@app.route("/")
-def hello():
-    return "Hello world\n"
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+def _record_workload(endpoint):
+    """Track application-level workload in Redis for monitoring."""
+    try:
+        cache.incr(f"workload:{endpoint}")
+    except redis.RedisError:
+        pass
 
 
 def check_redis():
@@ -31,47 +38,114 @@ def check_redis():
 
 def check_dbms(dbms):
     conn = None
-
     try:
         conn = get_connection(dbms)
-        cursor = conn.cursor()
-
-        cursor.execute("SELECT 1")
-        cursor.fetchone()
-
-        cursor.close()
+        cur = conn.cursor()
+        cur.execute("SELECT 1")
+        cur.fetchone()
+        cur.close()
         return "healthy"
-
     except mariadb.Error as e:
         return f"unhealthy: {e}"
-
     finally:
         if conn:
             conn.close()
 
 
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+@app.route("/")
+def hello():
+    return "Hello world\n"
+
+
 @app.route("/health")
 def health():
-
     status = {
         "redis": check_redis(),
         "dbms1": check_dbms("dbms1"),
-        "dbms2": check_dbms("dbms2")
+        "dbms2": check_dbms("dbms2"),
     }
+    ok = all(v == "healthy" for v in status.values())
+    return jsonify(status), (200 if ok else 503)
 
-    all_healthy = True
 
-    for service, result in status.items():
-        if result != "healthy":
-            all_healthy = False
-            break
+# --- 1. Query users ---------------------------------------------------------
+@app.route("/users")
+def users():
+    _record_workload("users")
+    try:
+        results = query_users(
+            uid=request.args.get("uid"),
+            region=request.args.get("region"),
+            name=request.args.get("name"),
+            gender=request.args.get("gender"),
+            dept=request.args.get("dept"),
+            language=request.args.get("language"),
+            role=request.args.get("role"),
+            limit=request.args.get("limit", type=int),
+            offset=request.args.get("offset", type=int, default=0),
+        )
+        return jsonify({"count": len(results), "results": results})
+    except mariadb.Error as e:
+        return jsonify({"error": str(e)}), 500
 
-    if all_healthy:
-        http_status = 200
-    else:
-        http_status = 503
 
-    return jsonify(status), http_status
+# --- 2. Query articles ------------------------------------------------------
+@app.route("/articles")
+def articles():
+    _record_workload("articles")
+    try:
+        results = query_articles(
+            aid=request.args.get("aid"),
+            category=request.args.get("category"),
+            language=request.args.get("language"),
+            author=request.args.get("author"),
+            title=request.args.get("title"),
+            limit=request.args.get("limit", type=int),
+            offset=request.args.get("offset", type=int, default=0),
+        )
+        return jsonify({"count": len(results), "results": results})
+    except mariadb.Error as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# --- 3. Query users' read tables (join User ⋈ Article) ----------------------
+@app.route("/users/<uid>/reads")
+def user_reads(uid):
+    _record_workload("user_reads")
+    try:
+        results = query_user_reads(
+            uid=uid,
+            aid=request.args.get("aid"),
+            limit=request.args.get("limit", type=int),
+            offset=request.args.get("offset", type=int, default=0),
+        )
+        return jsonify({"count": len(results), "results": results})
+    except mariadb.Error as e:
+        return jsonify({"error": str(e)}), 500
+
+
+# --- 4. Monitoring ----------------------------------------------------------
+@app.route("/monitor")
+def monitor():
+    _record_workload("monitor")
+    try:
+        result = get_monitoring()
+
+        # App-level workload counters (from Redis)
+        app_workload = {}
+        try:
+            for key in cache.scan_iter("workload:*"):
+                app_workload[key.split(":", 1)[1]] = int(cache.get(key) or 0)
+        except redis.RedisError:
+            pass
+        result["app_workload"] = app_workload
+
+        return jsonify(result)
+    except Exception as e:
+        return jsonify({"error": str(e)}), 500
 
 
 if __name__ == "__main__":
