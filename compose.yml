@@ -12,12 +12,15 @@ services:
       - DB_USER=appuser
       - DB_PASSWORD=${DB_PASSWORD:-app_password}
       - DB_NAME=distributed_db
+      - HDFS_WEBHDFS_URL=http://namenode:9870/webhdfs/v1
     depends_on:
       redis:
         condition: service_healthy
       dbms1:
         condition: service_healthy
       dbms2:
+        condition: service_healthy
+      namenode:
         condition: service_healthy
 
   redis:
@@ -40,12 +43,13 @@ services:
       - "3307:3306"
     volumes:
       - dbms1_data:/var/lib/mysql
+      - ./db/init/dbms1:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 5s
-      timeout: 5s
-      retries: 10
-      start_period: 20s
+      interval: 10s
+      timeout: 10s
+      retries: 60
+      start_period: 60s
 
   dbms2:
     image: mariadb:11
@@ -58,13 +62,66 @@ services:
       - "3308:3306"
     volumes:
       - dbms2_data:/var/lib/mysql
+      - ./db/init/dbms2:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD", "healthcheck.sh", "--connect", "--innodb_initialized"]
-      interval: 5s
+      interval: 10s
+      timeout: 10s
+      retries: 60
+      start_period: 60s
+
+  namenode:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    hostname: namenode
+    environment:
+      - CLUSTER_NAME=ddbs
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - HDFS_CONF_dfs_webhdfs_enabled=true
+      - HDFS_CONF_dfs_permissions_enabled=false
+      - HDFS_CONF_dfs_replication=1
+    ports:
+      - "9870:9870"
+      - "9000:9000"
+    volumes:
+      - namenode_data:/hadoop/dfs/name
+    healthcheck:
+      test: ["CMD-SHELL", "curl -fsS http://localhost:9870/ >/dev/null"]
+      interval: 10s
       timeout: 5s
-      retries: 10
-      start_period: 20s
+      retries: 30
+      start_period: 30s
+
+  datanode:
+    image: bde2020/hadoop-datanode:2.0.0-hadoop3.2.1-java8
+    hostname: datanode
+    environment:
+      - SERVICE_PRECONDITION=namenode:9870
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+      - HDFS_CONF_dfs_replication=1
+      - HDFS_CONF_dfs_permissions_enabled=false
+    volumes:
+      - datanode_data:/hadoop/dfs/data
+    depends_on:
+      namenode:
+        condition: service_healthy
+
+  hdfs-init:
+    image: bde2020/hadoop-namenode:2.0.0-hadoop3.2.1-java8
+    profiles: ["hdfs-init"]
+    environment:
+      - CORE_CONF_fs_defaultFS=hdfs://namenode:9000
+    volumes:
+      - ./data:/data:ro
+      - ./hadoop/upload.sh:/upload.sh:ro
+    depends_on:
+      namenode:
+        condition: service_healthy
+      datanode:
+        condition: service_started
+    command: ["/bin/bash", "/upload.sh"]
 
 volumes:
   dbms1_data:
   dbms2_data:
+  namenode_data:
+  datanode_data:

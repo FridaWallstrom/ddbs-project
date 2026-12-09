@@ -2,12 +2,14 @@ import os
 import redis
 import mariadb
 
-from flask import Flask, jsonify, request
+from flask import Flask, Response, abort, jsonify, request, stream_with_context
 from database import get_connection
+from hdfs import open_hdfs
 from queries import query_users, query_articles, query_user_reads
 from monitoring import get_monitoring
 
 import be_read
+import mutations
 import popular_rank
 
 app = Flask(__name__)
@@ -53,6 +55,18 @@ def check_dbms(dbms):
     finally:
         if conn:
             conn.close()
+
+
+def _run_mutation(handler, *args, status=200):
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        return jsonify({"error": "JSON object required"}), 400
+    try:
+        return jsonify(handler(data, *args)), status
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 500
 
 
 # ---------------------------------------------------------------------------
@@ -128,6 +142,59 @@ def user_reads(uid):
         return jsonify({"count": len(results), "results": results})
     except mariadb.Error as e:
         return jsonify({"error": str(e)}), 500
+
+
+# hadoop 
+@app.get("/media/<path:file_path>")
+def media(file_path):
+    if not file_path.startswith("articles/"):
+        abort(404)
+
+    try:
+        upstream = open_hdfs(file_path)
+    except Exception as exc:
+        return jsonify({"error": str(exc)}), 502
+
+    headers = {}
+    length = upstream.headers.get("Content-Length")
+    if length:
+        headers["Content-Length"] = length
+
+    return Response(
+        stream_with_context(upstream),
+        content_type=upstream.headers.get_content_type(),
+        headers=headers,
+    )
+
+
+@app.post("/users")
+def create_user():
+    return _run_mutation(mutations.create_user, status=201)
+
+
+@app.put("/users/<uid>")
+def update_user(uid):
+    return _run_mutation(mutations.update_user, uid)
+
+
+@app.post("/articles")
+def create_article():
+    return _run_mutation(mutations.create_article, status=201)
+
+
+@app.put("/articles/<aid>")
+def update_article(aid):
+    return _run_mutation(mutations.update_article, aid)
+
+
+@app.post("/reads")
+def create_read():
+    return _run_mutation(mutations.create_read, status=201)
+
+
+@app.put("/reads/<read_id>")
+def update_read(read_id):
+    return _run_mutation(mutations.update_read, read_id)
 
 
 # --- 4. Monitoring ----------------------------------------------------------

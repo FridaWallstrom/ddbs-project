@@ -3,4 +3,7 @@
 __pycache__
 redis-data
 *.sql
+**/*.sql
 /data
+db/init
+.git

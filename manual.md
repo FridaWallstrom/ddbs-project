@@ -21,3 +21,16 @@ same DBMS (determined by `region`).
 
 ```bash
 docker compose up --build
+
+
+
+
+
+python3 build_fragments.py
+
+docker compose down -v
+docker compose up -d --build
+# Populate derived tables:
+curl -X POST http://localhost:5000/admin/derived
+# Query:
+curl http://localhost:5000/popular/daily

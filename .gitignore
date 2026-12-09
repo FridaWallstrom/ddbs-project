@@ -4,3 +4,4 @@ article.sql
 user.sql
 user_read.sql
 /__pycache__
+db/init/

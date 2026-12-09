@@ -129,7 +129,7 @@ def load_article_details(aids):
 
 
 def article_file_paths(aid, row):
-    base = f"/articles/article{aid}"
+    base = f"/media/articles/article{aid}"
 
     text_name = row.get("text") or None
     image_names = [
