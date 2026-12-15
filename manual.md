@@ -214,16 +214,6 @@ Expected output:
 
 The system is now operational.
 
-### 4.6 Step 6 — (Optional) Upload media files to HDFS
-
-The `hdfs-init` service is behind a profile so it does not run by default. To upload `./articles` to HDFS:
-
-```bash
-docker compose --profile hdfs-init up hdfs-init
-```
-
-Or manually copy files into the namenode container.
-
 ---
 
 ## 5. Configuration
@@ -758,9 +748,9 @@ App-level workload (from Redis):
 
 Three profiles are provided:
 
-- `genTable_sql_relationalDB10G.py` — smaller data set
-- `genTable_sql_relationalDB50G.py` — medium data set
-- `genTable_sql_relationalDB100G.py` — larger data set (more video files)
+- `genTable_sql_relationalDB10G.py` 
+- `genTable_sql_relationalDB50G.py` 
+- `genTable_sql_relationalDB100G.py`
 
 Defaults in all three: `USERS_NUM=10000`, `ARTICLES_NUM=10000`, `READS_NUM=1000000`. Adjust the constants at the top of the file to change the size.
 
@@ -851,86 +841,6 @@ GET /media/articles/article42/text_a42.txt
 ```
 
 The Flask app returns a streaming response preserving `Content-Type` and `Content-Length` when present.
-
----
-
-## 11. Optional Features
-
-### 11.1 Implemented
-
-- **Fragment-aware mutations** (create/update for user, article, read). Updating a user's region migrates the row between DBMSs; updating an article's category deletes from all DBMSs and re-inserts in the new targets.
-- **Monitoring endpoint** with per-table sizes, workload counters, and fragmentation predicates.
-- **Redis cache** and application-level workload counters.
-- **Derived table population** on demand (`POST /admin/derived`) and top-5 query (`GET /popular/<granularity>`).
-- **HDFS media streaming**.
-
-### 11.2 Not implemented (architectural possibilities)
-
-- **Hot / cold standby DBMS** for fault tolerance. `compose.yml` defines healthchecks for `dbms1` and `dbms2` but no third DBMS is deployed. To add a standby, duplicate the `dbms1` block in `compose.yml`, mount the same data, and promote it manually or via a failover script.
-- **Expansion at the DBMS level** (adding a new DBMS server). The fragmentation helpers would need a third target; `config` and `fragmentation.py` would be updated accordingly.
-- **Dropping a DBMS at will**. Requires migrating its fragments first.
-- **Data migration between data centers**. Would require a second network of containers and a migration script.
-
-These are described here for completeness; the project requirements mark them as optional.
-
----
-
-## 12. Troubleshooting
-
-### 12.1 Container fails to start
-
-- **Symptom:** `docker ps` shows a container in state `Exited`.
-- **Cause:** port conflict (`3307`, `3308`, `5000`, `6379`, `9870`, `9000`) or MariaDB init error.
-- **Solution:**
-
-```bash
-docker logs dbms1
-```
-
-Check for `Port already in use` or SQL errors in the init scripts. Free the port or fix the SQL.
-
-### 12.2 Health check returns unhealthy
-
-- **Symptom:** `GET /health` returns `503` with one component unhealthy.
-- **Cause:** DBMS still initializing (first start runs the init scripts and can take several minutes for 10M rows).
-- **Solution:** wait and retry; check `docker logs dbms1` / `dbms2`. Healthchecks in `compose.yml` use `start_period: 60s` and `retries: 60`, so the stack will eventually report healthy.
-
-### 12.3 Duplicate primary key on `/admin/derived`
-
-- **Symptom:** an error is raised while populating `be_read` or `popular_rank`.
-- **Cause:** the endpoints are idempotent by `DELETE` first; if you see a duplicate error, it is usually a constraint issue in `be_read` or `popular_rank`, not the derived logic.
-- **Solution:** check the SQL errors in the response. Re-run `POST /admin/derived`.
-
-### 12.4 Empty results in `/popular/<granularity>`
-
-- **Symptom:** `articles: []`.
-- **Cause:** `/admin/derived` has not been called yet, or `user_read` is empty.
-- **Solution:**
-
-```bash
-curl -X POST http://localhost:5000/admin/derived
-curl http://localhost:5000/popular/daily
-```
-
-### 12.5 Media endpoint returns 404
-
-- **Symptom:** `{"error": "HTTP Error 404: Not Found"}`.
-- **Cause:** `file_path` does not start with `articles/` (the endpoint aborts with 404 in that case), or the file was not uploaded to HDFS.
-- **Solution:** verify the path starts with `articles/` and that `hdfs-init` completed.
-
-### 12.6 `build_fragments.py` fails to parse
-
-- **Symptom:** `SyntaxError` or `ValueError` in `ast.literal_eval`.
-- **Cause:** the generated SQL contains a value that `literal_eval` cannot parse (e.g. a non-standard escape).
-- **Solution:** inspect the offending line in `user.sql` / `article.sql` / `user_read.sql`; the generators use standard double-quoted strings so this should not happen with the provided files.
-
-### 12.7 "Missing category for article X" in `be_read`
-
-- **Symptom:** `ValueError` raised by `build_rows`.
-- **Cause:** a read references an article that is not present in any DBMS (should not happen if data was generated consistently).
-- **Solution:** regenerate data and rebuild fragments.
-
----
 
 ## Appendix A: File Structure
 
@@ -1047,18 +957,3 @@ curl http://localhost:5000/monitor
 - `/popular/daily` returns top-5 with files (text, images, video).
 - `/media/...` streams a real file from HDFS.
 
----
-
-## Conversion notes
-
-| From | To | Command |
-|------|----|---------|
-| Markdown | PDF | `pandoc manual.md -o manual.pdf` |
-| Markdown | Word | `pandoc manual.md -o manual.docx` |
-| Markdown | HTML | `pandoc manual.md -o manual.html` |
-
-Replace `[Student A]`, `[Student B]`, and `[Submission Date]` on the cover table before submitting. Add screenshots of `/health`, `/monitor`, and `/popular/daily` outputs to strengthen the manual.
-
----
-
-**End of System Manual**
