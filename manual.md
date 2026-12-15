@@ -50,31 +50,9 @@ This manual is intended for the evaluator, the development team, and any operato
 
 ### 2.1 Architecture
 
-The system is deployed as a set of Docker containers orchestrated by `compose.yml`:
+The system is deployed as a set of Docker containers orchestrated by `compose.yml`
 
-```text
-+---------------------------------------------------------------------+
-|                        DOCKER NETWORK                               |
-|                                                                     |
-|   +----------------+                                                |
-|   |     web        |  Flask REST API (port 5000)                    |
-|   |  (app.py)      |  - queries, mutations, monitoring, media       |
-|   +-------+--------+                                                |
-|           |                                                         |
-|     +-----+-----+----------+-----------+                            |
-|     |           |          |           |                            |
-|  +--v---+  +----v----+  +--v----+  +---v---------+                  |
-|  |redis |  | dbms1   |  | dbms2 |  | namenode    |                  |
-|  |cache |  | MariaDB |  |MariaDB|  | HDFS :9870  |                  |
-|  |      |  | :3307   |  |:3308  |  |             |                  |
-|  +------+  +---------+  +-------+  +-----+-------+                  |
-|                                           |                         |
-|                                     +-----v-------+                 |
-|                                     |  datanode   |                 |
-|                                     |  HDFS       |                 |
-|                                     +-------------+                 |
-+---------------------------------------------------------------------+
-```
+short explanation of architecture 
 
 ### 2.2 Component Roles
 
@@ -102,25 +80,14 @@ The system is deployed as a set of Docker containers orchestrated by `compose.ym
 
 ## 3. Requirements
 
-### 3.1 Hardware
-
-| Component | Minimum | Recommended |
-|-----------|---------|-------------|
-| CPU | 2 cores | 4 cores |
-| RAM | 4 GB | 8 GB (HDFS + MariaDB ×2 + Redis + Flask) |
-| Disk | 10 GB free | 20 GB free (HDFS media + MariaDB data) |
-| Network | localhost | localhost + LAN for multi-datacenter demo |
-
-### 3.2 Software
-
-| Software | Version | Purpose |
-|----------|---------|---------|
-| Docker | 20.10+ | Container runtime |
-| Docker Compose | 2.0+ | Multi-container orchestration |
-| Python | 3.11+ | Local tooling (build_fragments, generators) |
-| MariaDB | 11 | DBMS (inside Docker) |
-| Redis | 7 | Cache + workload counters |
-| Hadoop (HDFS) | 3.2.1 | Unstructured data storage (inside Docker) |
+| Software| Purpose |
+|----------|---------|
+| Docker | Container runtime |
+| Docker Compose | Multi-container orchestration |
+| Python | Local tooling (build_fragments, generators) |
+| MariaDB | DBMS (inside Docker) |
+| Redis | Cache + workload counters |
+| Hadoop (HDFS) | Unstructured data storage (inside Docker) |
 
 ### 3.3 Python Dependencies (host side, for `build_fragments.py`)
 
